@@ -1,0 +1,38 @@
+import Foundation
+
+/// LLMのストリームを文単位に切り分けてTTSへ渡す。
+/// 。！？改行で確定。長すぎる文は読点でも切る。
+struct SentenceSplitter {
+    private var buffer = ""
+    private let enders: Set<Character> = ["。", "！", "？", "!", "?", "\n"]
+    private let maxLength = 60
+
+    mutating func push(_ piece: String) -> [String] {
+        buffer += piece
+        var out: [String] = []
+        while let cut = nextCut() {
+            let sentence = String(buffer.prefix(cut))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            buffer.removeFirst(cut)
+            if !sentence.isEmpty { out.append(sentence) }
+        }
+        return out
+    }
+
+    mutating func flush() -> String? {
+        let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
+        buffer = ""
+        return rest.isEmpty ? nil : rest
+    }
+
+    private func nextCut() -> Int? {
+        var count = 0
+        for ch in buffer {
+            count += 1
+            if enders.contains(ch) { return count }
+            if count >= maxLength && (ch == "、" || ch == "，") { return count }
+            if count >= maxLength * 2 { return count }
+        }
+        return nil
+    }
+}

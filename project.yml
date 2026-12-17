@@ -1,0 +1,37 @@
+# XcodeGen 用の定義（任意）。通常は VAgentApp.xcodeproj をそのまま開く。
+name: VAgentApp
+options:
+  bundleIdPrefix: com.nobonobo
+packages:
+  IrodoriTTSV5:
+    url: https://github.com/Corvelis/irodori-tts-coreml
+    exactVersion: 0.3.1
+  SherpaOnnx:
+    url: https://github.com/k2-fsa/sherpa-onnx
+    exactVersion: 2.0.4
+  LlamaSwift:
+    url: https://github.com/mattt/llama.swift
+    exactVersion: 3.0.0
+targets:
+  VAgentApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources: [VAgentApp]
+    dependencies:
+      - package: IrodoriTTSV5
+        product: IrodoriTTSV5
+      - package: SherpaOnnx
+        product: sherpa-onnx
+      - package: LlamaSwift
+        product: LlamaSwift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nobonobo.vagent-app
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: vagent
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: 音声入力にマイクを使います
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
