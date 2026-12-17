@@ -24,6 +24,9 @@ final class TTSEngine {
             IrodoriV5Request(text: "はい。", style: style, seed: seed, referenceURL: referenceURL)) { _ in }
     }
 
+    /// 省メモリ: モデルを手放す（次回合成で再ロード、遅くなる）。
+    func unload() async { await engine.unload() }
+
     /// 合成して 48kHz mono Float と RTF を返す。
     func synthesize(_ text: String) async throws -> (samples: [Float], rtf: Double) {
         // 記号だけの文（「。」単体など）は合成器へ渡さず無音として扱う。

@@ -20,6 +20,12 @@ struct SentenceSplitter {
         return out
     }
 
+    /// 最初のチャンク用: 読点か12字に達したら即切り出す。
+    mutating func flushFirst() -> String? {
+        guard buffer.count >= 12 || buffer.contains("、") else { return nil }
+        return flush()
+    }
+
     mutating func flush() -> String? {
         let rest = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
         buffer = ""

@@ -29,6 +29,8 @@ final class ConversationViewModel: ObservableObject {
     @Published var modelsReady = false
     @Published var enginesReady = false
     @Published var activityText = ""
+    @Published var avatarState = "idle"  // idle/thinking/speaking
+    @Published var lowMemory = UserDefaults.standard.bool(forKey: "lowMemory")
     @Published var hasToken = MuseClient.token != nil
 
     private let store = ModelStore()
@@ -51,6 +53,23 @@ final class ConversationViewModel: ObservableObject {
         MuseClient.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
         hasToken = MuseClient.token != nil
         if hasToken { status = "トークンを保存しました" }
+    }
+
+    func setLowMemory(_ on: Bool) {
+        lowMemory = on
+        UserDefaults.standard.set(on, forKey: "lowMemory")
+    }
+
+    func testConnection() async -> String {
+        for await event in muse.stream(
+            text: "接続テストです。「OK」とだけ返信してください。", waitSeconds: 60) {
+            switch event {
+            case .done(let reply): return "接続OK: \(reply)"
+            case .failure(let message): return "接続失敗: \(message)"
+            default: continue
+            }
+        }
+        return "接続失敗: 応答なし"
     }
 
     func downloadModels() {
@@ -204,10 +223,26 @@ final class ConversationViewModel: ObservableObject {
 
         var splitter = SentenceSplitter()
         var isFirstPiece = true
+        var sentFirstChunk = false
+        var pendingChunk = ""
+        func offer(_ sentence: String) {
+            // 最初のチャンクは即合成へ。以降は約50字の塊にまとめる。
+            if !sentFirstChunk {
+                sentFirstChunk = true
+                continuation.yield(sentence)
+                return
+            }
+            pendingChunk += sentence
+            if pendingChunk.count >= 50 {
+                continuation.yield(pendingChunk)
+                pendingChunk = ""
+            }
+        }
         for await event in muse.stream(text: userText) {
             switch event {
             case .status(let activity, let state):
                 activityText = [activity, state].compactMap { $0 }.joined(separator: " / ")
+                if let state { avatarState = state }
             case .chunk(let piece):
                 if isFirstPiece {
                     isFirstPiece = false
@@ -216,20 +251,24 @@ final class ConversationViewModel: ObservableObject {
                 if messages.indices.contains(assistantIndex) {
                     messages[assistantIndex].text += piece
                 }
-                for sentence in splitter.push(piece) { continuation.yield(sentence) }
+                for sentence in splitter.push(piece) { offer(sentence) }
+                if !sentFirstChunk, let early = splitter.flushFirst() { offer(early) }
             case .done(let reply):
                 if messages.indices.contains(assistantIndex),
                    messages[assistantIndex].text.isEmpty, !reply.isEmpty {
                     messages[assistantIndex].text = reply
-                    for sentence in splitter.push(reply) { continuation.yield(sentence) }
+                    for sentence in splitter.push(reply) { offer(sentence) }
                 }
             case .failure(let message):
                 status = "Muse API失敗: \(message)"
             }
         }
-        if let rest = splitter.flush() { continuation.yield(rest) }
+        if let rest = splitter.flush() { offer(rest) }
+        if !pendingChunk.isEmpty { continuation.yield(pendingChunk); pendingChunk = "" }
         continuation.finish()
         await ttsTask.value
+        avatarState = "idle"
+        if lowMemory { await tts?.unload() }
         status = "準備完了。押し喋りで話してください"
     }
 }
