@@ -5,7 +5,8 @@ import Foundation
 struct SentenceSplitter {
     private var buffer = ""
     private let enders: Set<Character> = ["。", "！", "？", "!", "?", "\n"]
-    private let maxLength = 60
+    // SE3向け: 短めに切ってTTSの待ちを減らす
+    private let maxLength = 30
 
     mutating func push(_ piece: String) -> [String] {
         buffer += piece

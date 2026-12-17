@@ -12,7 +12,8 @@ final class TTSEngine {
         let store = IrodoriV5ModelStore(directory: modelDir)
         let dir = store.installed(.int8)?.directory
             ?? store.location(for: .int8)
-        engine = IrodoriV5Engine(modelDirectory: dir, useWideDecoder: true)
+        // SE3(A15)ではwide decoderが重くワンテンポ待ちになるため通常デコーダーを使う
+        engine = IrodoriV5Engine(modelDirectory: dir, useWideDecoder: false)
     }
 
     /// 初回のモデルロードを済ませておく。
