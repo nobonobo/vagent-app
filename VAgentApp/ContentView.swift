@@ -27,7 +27,10 @@ struct ContentView: View {
             if !vm.activityText.isEmpty {
                 Text(vm.activityText).font(.caption2.monospaced()).foregroundStyle(.secondary)
             }
-            if !vm.hasToken {
+            if vm.hasToken {
+                Button("トークン削除") { vm.saveToken("") }
+                    .font(.caption)
+            } else {
                 HStack {
                     SecureField("Muse APIトークン", text: $tokenText)
                         .textFieldStyle(.roundedBorder)
