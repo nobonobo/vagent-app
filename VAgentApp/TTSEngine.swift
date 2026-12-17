@@ -20,8 +20,11 @@ final class TTSEngine {
 
     /// 初回のモデルロードを済ませておく。
     func preload() async throws {
-        _ = try await engine.preloadFirstSegment(
-            IrodoriV5Request(text: "はい。", style: style, seed: seed, referenceURL: referenceURL)) { _ in }
+        // 最初のチャンク（読点までの短い形）と通常文の形を温めておく。
+        for text in ["ボス、", "はい、承知しました。"] {
+            _ = try await engine.preloadFirstSegment(
+                IrodoriV5Request(text: text, style: style, seed: seed, referenceURL: referenceURL)) { _ in }
+        }
     }
 
     /// 省メモリ: モデルを手放す（次回合成で再ロード、遅くなる）。

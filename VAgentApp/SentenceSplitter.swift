@@ -7,6 +7,8 @@ struct SentenceSplitter {
     private let enders: Set<Character> = ["。", "！", "？", "!", "?", "\n"]
     // SE3向け: 短めに切ってTTSの待ちを減らす
     private let maxLength = 30
+    /// 最初のチャンクは読点で即切る（合成開始を早める）。
+    private var firstChunkPending = true
 
     mutating func push(_ piece: String) -> [String] {
         buffer += piece
@@ -19,6 +21,7 @@ struct SentenceSplitter {
             if raw.contains("\n") { sentence += "\n" }
             if !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 out.append(sentence)
+                firstChunkPending = false
             }
         }
         return out
@@ -41,6 +44,7 @@ struct SentenceSplitter {
         for ch in buffer {
             count += 1
             if enders.contains(ch) { return count }
+            if firstChunkPending && (ch == "、" || ch == "，") { return count }
             if count >= maxLength && (ch == "、" || ch == "，") { return count }
             if count >= maxLength * 2 { return count }
         }
