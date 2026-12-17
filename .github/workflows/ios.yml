@@ -14,14 +14,20 @@ jobs:
     # macOSランナーで実機向け(iphoneos)にビルドする。
     # llama.cpp公式XCFrameworkにシミュレータ用スライスが無いため、
     # シミュレータ向けビルドはできない。
-    # irodori-tts-coreml 0.3.1 は Xcode 16.4 (macos-15既定) でコンパイルエラーになるため
-    # 上流CIと同じ Xcode 26 系の macos-26 を使う。
-    runs-on: macos-26
+    # irodori-tts-coreml 0.3.1 は Xcode 16.4 でコンパイルエラーになるため
+    # Xcode 26 系が要る。macos-26 はキューが長く15分でキャンセルされたため、
+    # macos-15 で Xcode 26 を選択する。
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Select Xcode 26
+        run: |
+          ls -d /Applications/Xcode*.app
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then echo '::error::Xcode 26 が見つからない'; exit 1; fi
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
 
       - name: Resolve Swift Packages
         run: >
