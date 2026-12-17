@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var inputText = ""
     @State private var showSettings = false
     @FocusState private var inputFocused: Bool
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -27,6 +28,12 @@ struct ContentView: View {
                     Button { showSettings = true } label: {
                         Image(systemName: "gearshape")
                     }
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // アクティブ化時、モデル取得済みで準備前なら準備を始める。
+                if phase == .active, vm.modelsReady, !vm.enginesReady, !vm.isBusy {
+                    vm.prepare()
                 }
             }
             .sheet(isPresented: $showSettings) {
