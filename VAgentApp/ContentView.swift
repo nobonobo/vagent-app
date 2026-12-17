@@ -54,22 +54,8 @@ struct ContentView: View {
         }
     }
 
-    /// status別モーション: thinking=傾き＋上下、speaking=脈動、idle=ゆっくり呼吸。
     private var avatar: some View {
-        Image("hau-avatar")
-            .resizable()
-            .scaledToFill()
-            .frame(width: 72, height: 72)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .rotationEffect(.degrees(vm.avatarState == "thinking" ? -4 : 0))
-            .scaleEffect(vm.avatarState == "speaking" ? 1.05
-                         : vm.avatarState == "idle" ? 1.015 : 1.0)
-            .offset(y: vm.avatarState == "idle" ? -2 : vm.avatarState == "thinking" ? -3 : 0)
-            .animation(
-                vm.avatarState == "idle"
-                    ? .easeInOut(duration: 1.8).repeatForever(autoreverses: true)
-                    : .easeInOut(duration: 0.6).repeatForever(autoreverses: true),
-                value: vm.avatarState)
+        AvatarView(state: vm.avatarState)
     }
 
     private var messageList: some View {
