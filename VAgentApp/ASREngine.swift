@@ -14,7 +14,9 @@ final class ASREngine {
         let modelConfig = sherpaOnnxOfflineModelConfig(
             tokens: p("tokens.txt"),
             transducer: transducer,
-            numThreads: 4,
+            // スレッド数ぶん ONNX Runtime の作業領域が増える。LLM・TTS と
+            // 同居するためメモリ圧回避を優先して 2 に抑える。
+            numThreads: 2,
             provider: "cpu",
             modelType: "transducer")
         let featConfig = sherpaOnnxFeatureConfig(sampleRate: 16_000, featureDim: 80)
@@ -25,7 +27,12 @@ final class ASREngine {
 
     /// 16kHz mono Float [-1, 1] を文字起こしする。
     func transcribe(samples: [Float]) -> String {
-        let result = recognizer.decode(samples: samples, sampleRate: 16_000)
+        // 短すぎる入力や非有限値混じりの入力を認識器へ渡さない。
+        guard samples.count >= 1600 else { return "" }
+        let clean = samples.allSatisfy { $0.isFinite }
+            ? samples
+            : samples.map { $0.isFinite ? $0 : 0 }
+        let result = recognizer.decode(samples: clean, sampleRate: 16_000)
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

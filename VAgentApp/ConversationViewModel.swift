@@ -35,6 +35,10 @@ final class ConversationViewModel: ObservableObject {
     private var asr: ASREngine?
     private let llm = LLMEngine()
     private var tts: TTSEngine?
+    /// 指がボタンに触れている間 true。DragGesture の onChanged は連続で
+    /// 呼ばれるため、録音開始（非同期の許可確認を挟む）前に同期的に
+    /// 立てて二重開始を防ぐ。pressEnded で必ず下ろす。
+    private var pressActive = false
 
     private let systemPrompt = """
     あなたは雨晴はう。入江田昇（ボス）の秘書です。日本語で、短く自然に返事をしてください。\
@@ -72,13 +76,17 @@ final class ConversationViewModel: ObservableObject {
         status = "モデル読み込み中…"
         Task {
             do {
-                let asr = await Task.detached { ASREngine(modelDir: self.store.asrDir) }.value
-                self.asr = asr
+                // 失敗後の再試行でエンジンを作り直すと、旧モデルと新モデルが
+                // 一時的に同居してメモリを圧迫する。作成済みは再利用する。
+                if asr == nil {
+                    asr = await Task.detached { ASREngine(modelDir: self.store.asrDir) }.value
+                }
                 try await llm.load(path: store.llmURL.path)
-                let tts = TTSEngine(modelDir: store.ttsDir)
-                self.tts = tts
+                if tts == nil {
+                    tts = TTSEngine(modelDir: store.ttsDir)
+                }
                 status = "TTS事前ロード中…（初回は時間がかかります）"
-                try await tts.preload()
+                if let tts { try await tts.preload() }
                 enginesReady = true
                 status = "準備完了。押し喋りで話してください"
             } catch {
@@ -91,13 +99,19 @@ final class ConversationViewModel: ObservableObject {
     // MARK: - 押し喋り
 
     func pressBegan() {
-        guard enginesReady, !isBusy, !isRecording else { return }
+        // onChanged は指が動くたびに呼ばれる。pressActive を同期的に立て、
+        // 許可確認待ちの間に二重に録音開始へ進まないようにする
+        // （二重 installTap は AVFoundation の例外で落ちる）。
+        guard enginesReady, !isBusy, !isRecording, !pressActive else { return }
+        pressActive = true
         player.stopAll()
         Task {
             guard await recorder.requestPermission() else {
                 status = "マイクの許可が必要です"
                 return
             }
+            // 許可確認の間に指が離れていたら録音を始めない。
+            guard pressActive, !isRecording else { return }
             do {
                 try recorder.start()
                 isRecording = true
@@ -109,6 +123,7 @@ final class ConversationViewModel: ObservableObject {
     }
 
     func pressEnded() {
+        pressActive = false
         guard isRecording else { return }
         let samples = recorder.stop()
         isRecording = false
@@ -148,6 +163,10 @@ final class ConversationViewModel: ObservableObject {
     // MARK: - 応答パイプライン
 
     private func respond(to userText: String, t0: Date) async {
+        // 履歴が際限なく伸びると表示とメモリの負担になるため上限を設ける。
+        if messages.count > 100 {
+            messages.removeFirst(messages.count - 100)
+        }
         messages.append(ChatMessage(role: "user", text: userText))
         messages.append(ChatMessage(role: "assistant", text: ""))
         let assistantIndex = messages.count - 1
@@ -159,8 +178,10 @@ final class ConversationViewModel: ObservableObject {
             }
         }
 
+        // 長い発話が履歴に残るとプロンプトが膨らみ、コンテキスト超過や
+        // 初回トークン遅延の原因になるため1件あたりの長さを制限する。
         let history: [(role: String, text: String)] = messages.dropLast(2).suffix(8)
-            .map { ($0.role, $0.text) }
+            .map { ($0.role, String($0.text.prefix(500))) }
         let prompt = LLMEngine.buildPrompt(system: systemPrompt, history: history, user: userText)
 
         // 文キュー: LLM生成と並行してTTS合成・再生する
@@ -182,16 +203,21 @@ final class ConversationViewModel: ObservableObject {
             }
         }
 
-        var splitter = SentenceSplitter()
-        var firstTokenAt: Date?
-        do {
-            try await llm.generate(prompt: prompt) { piece in
-                if firstTokenAt == nil { firstTokenAt = Date() }
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if self.metrics.firstTokenSeconds == nil, let firstTokenAt {
-                        self.metrics.firstTokenSeconds = firstTokenAt.timeIntervalSince(t0)
-                    }
+        // 生成片はストリームで受け、表示更新と文分割を MainActor 上で
+        // 順序通りに処理する。以前は生成スレッドから var（splitter 等）を
+        // 直接触り、表示更新も片ごとに Task を投げていたため、競合と
+        // 順序の入れ替わりが起きうる形だった。
+        let (pieceStream, pieceContinuation) = AsyncStream<(Date, String)>.makeStream()
+        let pieceTask = Task { @MainActor [weak self] in
+            var splitter = SentenceSplitter()
+            var isFirstPiece = true
+            for await (at, piece) in pieceStream {
+                guard let self else { break }
+                if isFirstPiece {
+                    isFirstPiece = false
+                    self.metrics.firstTokenSeconds = at.timeIntervalSince(t0)
+                }
+                if self.messages.indices.contains(assistantIndex) {
                     self.messages[assistantIndex].text += piece
                 }
                 for sentence in splitter.push(piece) {
@@ -199,9 +225,16 @@ final class ConversationViewModel: ObservableObject {
                 }
             }
             if let rest = splitter.flush() { continuation.yield(rest) }
+        }
+        do {
+            try await llm.generate(prompt: prompt) { piece in
+                pieceContinuation.yield((Date(), piece))
+            }
         } catch {
             status = "LLM失敗: \(error.localizedDescription)"
         }
+        pieceContinuation.finish()
+        await pieceTask.value
         continuation.finish()
         await ttsTask.value
         status = "準備完了。押し喋りで話してください"

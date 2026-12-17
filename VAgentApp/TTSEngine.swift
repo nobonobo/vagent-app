@@ -23,8 +23,16 @@ final class TTSEngine {
 
     /// 合成して 48kHz mono Float と RTF を返す。
     func synthesize(_ text: String) async throws -> (samples: [Float], rtf: Double) {
+        // 記号だけの文（「。」単体など）は合成器へ渡さず無音として扱う。
+        // 長すぎる入力も念のため切り詰める（通常は文分割で120文字以下）。
+        let trimmed = String(text.prefix(200))
+        guard trimmed.unicodeScalars.contains(where: {
+            CharacterSet.alphanumerics.contains($0)
+        }) else {
+            return ([], 0)
+        }
         let result = try await engine.synthesize(
-            IrodoriV5Request(text: text, style: style, seed: seed))
+            IrodoriV5Request(text: trimmed, style: style, seed: seed))
         return (result.samples, result.metrics.rtf)
     }
 }

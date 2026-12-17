@@ -17,7 +17,8 @@ struct ModelStore {
     static let llmFile = "LFM3-1.7B-QAD-Q4_0.gguf"
 
     init() {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
         root = docs.appendingPathComponent("Models", isDirectory: true)
         for dir in [asrDir, llmDir, ttsDir] {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

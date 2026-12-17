@@ -14,6 +14,11 @@ enum LLMError: LocalizedError {
 
 /// llama.cpp（Metal）で LFM3-1.7B QAD Q4_0 を回す。思考オフ。
 actor LLMEngine {
+    /// KVキャッシュの大きさに直結する。ASR・TTS と同居する端末では
+    /// メモリ圧（jetsam）回避を優先し 2048 に抑える（履歴8件＋256生成には十分）。
+    private static let contextSize = 2048
+    private static let batchSize = 256
+
     private var model: OpaquePointer?
     private var context: OpaquePointer?
     private var sampler: UnsafeMutablePointer<llama_sampler>?
@@ -29,8 +34,9 @@ actor LLMEngine {
             throw LLMError.loadFailed("model")
         }
         var ctxParams = llama_context_default_params()
-        ctxParams.n_ctx = 4096
-        ctxParams.n_batch = 512
+        ctxParams.n_ctx = UInt32(Self.contextSize)
+        ctxParams.n_batch = UInt32(Self.batchSize)
+        ctxParams.n_ubatch = UInt32(Self.batchSize)
         let threads = Int32(max(2, min(6, ProcessInfo.processInfo.processorCount - 2)))
         ctxParams.n_threads = threads
         ctxParams.n_threads_batch = threads
@@ -38,7 +44,13 @@ actor LLMEngine {
             llama_model_free(model)
             throw LLMError.loadFailed("context")
         }
-        let chain = llama_sampler_chain_init(llama_sampler_chain_default_params())
+        let chainOrNil: UnsafeMutablePointer<llama_sampler>? =
+            llama_sampler_chain_init(llama_sampler_chain_default_params())
+        guard let chain = chainOrNil else {
+            llama_free(context)
+            llama_model_free(model)
+            throw LLMError.loadFailed("sampler")
+        }
         llama_sampler_chain_add(chain, llama_sampler_init_top_k(40))
         llama_sampler_chain_add(chain, llama_sampler_init_top_p(0.9, 1))
         llama_sampler_chain_add(chain, llama_sampler_init_temp(0.7))
@@ -56,16 +68,29 @@ actor LLMEngine {
             throw LLMError.loadFailed("not loaded")
         }
         let vocab = llama_model_get_vocab(model)
-        llama_memory_clear(llama_get_memory(context), true)
+        let memory: OpaquePointer? = llama_get_memory(context)
+        if let memory { llama_memory_clear(memory, true) }
         llama_sampler_reset(sampler)
 
         var tokens = tokenize(vocab: vocab, text: prompt)
         guard !tokens.isEmpty else { throw LLMError.loadFailed("tokenize") }
 
+        // プロンプト＋生成がコンテキストを超えると llama_decode が
+        // エラーではなく abort することがある。生成分を残して切り詰める。
+        // 先頭（システム指示）と末尾（直近の発話・assistant開始）を残す。
+        let maxPromptTokens = Self.contextSize - maxTokens - 8
+        if tokens.count > maxPromptTokens {
+            let headCount = 128
+            tokens = Array(tokens.prefix(headCount))
+                + Array(tokens.suffix(maxPromptTokens - headCount))
+        }
+        let generationLimit = min(maxTokens, Self.contextSize - tokens.count - 1)
+        guard generationLimit > 0 else { throw LLMError.loadFailed("context full") }
+
         // プロンプトを一括処理（n_batch ごとに分割）
         var offset = 0
         while offset < tokens.count {
-            let chunk = Array(tokens[offset..<min(offset + 512, tokens.count)])
+            let chunk = Array(tokens[offset..<min(offset + Self.batchSize, tokens.count)])
             var batchTokens = chunk
             let batch = llama_batch_get_one(&batchTokens, Int32(chunk.count))
             let code = llama_decode(context, batch)
@@ -74,7 +99,7 @@ actor LLMEngine {
         }
 
         var pendingBytes: [UInt8] = []
-        for _ in 0..<maxTokens {
+        for _ in 0..<generationLimit {
             let token = llama_sampler_sample(sampler, context, -1)
             if llama_vocab_is_eog(vocab, token) { break }
             pendingBytes.append(contentsOf: pieceBytes(vocab: vocab, token: token))
@@ -95,21 +120,36 @@ actor LLMEngine {
     }
 
     private func tokenize(vocab: OpaquePointer?, text: String) -> [llama_token] {
-        let capacity = text.utf8.count + 16
-        var tokens = [llama_token](repeating: 0, count: capacity)
-        let count = text.withCString { cstr in
-            llama_tokenize(vocab, cstr, Int32(text.utf8.count),
-                           &tokens, Int32(capacity), true, true)
+        // 容量不足時は必要数が負値で返る。その分を確保して再試行する。
+        var capacity = text.utf8.count + 16
+        for _ in 0..<2 {
+            var tokens = [llama_token](repeating: 0, count: capacity)
+            let count = text.withCString { cstr in
+                llama_tokenize(vocab, cstr, Int32(text.utf8.count),
+                               &tokens, Int32(capacity), true, true)
+            }
+            if count > 0 {
+                return Array(tokens.prefix(min(Int(count), capacity)))
+            }
+            guard count < 0 else { return [] }
+            capacity = Int(-count) + 16
         }
-        guard count > 0 else { return [] }
-        return Array(tokens.prefix(Int(count)))
+        return []
     }
 
     private func pieceBytes(vocab: OpaquePointer?, token: llama_token) -> [UInt8] {
-        var buf = [CChar](repeating: 0, count: 256)
-        let count = llama_token_to_piece(vocab, token, &buf, Int32(buf.count), 0, false)
-        guard count > 0 else { return [] }
-        return buf.prefix(Int(count)).map { UInt8(bitPattern: $0) }
+        // 容量不足時は必要数が負値で返る。その分を確保して再試行する。
+        var capacity = 256
+        for _ in 0..<2 {
+            var buf = [CChar](repeating: 0, count: capacity)
+            let count = llama_token_to_piece(vocab, token, &buf, Int32(buf.count), 0, false)
+            if count > 0 {
+                return buf.prefix(min(Int(count), capacity)).map { UInt8(bitPattern: $0) }
+            }
+            guard count < 0 else { return [] }
+            capacity = Int(-count) + 16
+        }
+        return []
     }
 
     /// LFM3 のチャット形式。思考オフは空の think ブロックで指定する。

@@ -7,7 +7,13 @@ final class AudioRecorder {
     private var converter: AVAudioConverter?
     private let lock = NSLock()
     private var samples: [Float] = []
+    /// タップのコールバックが古い録音セッションのものか判別する世代番号。
+    /// removeTap 後も実行中のコールバックが残りうるため、世代が違う
+    /// コールバックのサンプルは捨てる（次回録音への混入と競合防止）。
+    private var generation = 0
     private(set) var isRecording = false
+    /// 長時間押しっぱなしでもメモリとASR負荷が際限なく増えないよう上限を設ける。
+    private static let maxSamples = 16_000 * 90
 
     func requestPermission() async -> Bool {
         await withCheckedContinuation { cont in
@@ -16,6 +22,8 @@ final class AudioRecorder {
     }
 
     func start() throws {
+        // 二重開始で installTap が例外（クラッシュ）にならないよう冪等にする。
+        guard !isRecording else { return }
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default,
                                 options: [.defaultToSpeaker, .allowBluetoothHFP])
@@ -23,15 +31,35 @@ final class AudioRecorder {
 
         let input = engine.inputNode
         let inFormat = input.outputFormat(forBus: 0)
+        // 経路変更直後などは sampleRate / channels が 0 のことがある。
+        // そのまま容量計算すると Double→UInt32 変換でトラップする。
+        guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else {
+            throw NSError(domain: "AudioRecorder", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "入力フォーマットが不正です"])
+        }
         let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                       sampleRate: 16_000, channels: 1, interleaved: false)!
-        converter = AVAudioConverter(from: inFormat, to: outFormat)
-        lock.lock(); samples.removeAll(); lock.unlock()
+        guard let converter = AVAudioConverter(from: inFormat, to: outFormat) else {
+            throw NSError(domain: "AudioRecorder", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "コンバータを作成できません"])
+        }
+        self.converter = converter
+        lock.lock()
+        samples.removeAll()
+        generation += 1
+        let gen = generation
+        lock.unlock()
 
+        // 前回のタップが残っていたら外してから付ける（二重 installTap は例外）。
+        input.removeTap(onBus: 0)
+        // converter とフォーマットはローカルに捕捉する。プロパティ経由だと
+        // 次回録音の converter を古いバッファに使う競合が起きうる。
         input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, _ in
-            guard let self, let converter = self.converter else { return }
+            guard let self else { return }
             let ratio = 16_000 / inFormat.sampleRate
-            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 1024
+            let scaled = Double(buffer.frameLength) * ratio + 1024
+            guard scaled.isFinite, scaled > 0 else { return }
+            let capacity = AVAudioFrameCount(min(scaled, 262_144))
             guard let out = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: capacity)
             else { return }
             var error: NSError?
@@ -47,20 +75,38 @@ final class AudioRecorder {
             }
             guard error == nil, let channel = out.floatChannelData?[0] else { return }
             let chunk = Array(UnsafeBufferPointer(start: channel, count: Int(out.frameLength)))
-            self.lock.lock(); self.samples.append(contentsOf: chunk); self.lock.unlock()
+            self.lock.lock()
+            if gen == self.generation, self.samples.count < Self.maxSamples {
+                let room = Self.maxSamples - self.samples.count
+                self.samples.append(contentsOf: chunk.prefix(room))
+            }
+            self.lock.unlock()
         }
         engine.prepare()
-        try engine.start()
+        do {
+            try engine.start()
+        } catch {
+            // 失敗時にタップを残すと次回開始で二重 installTap になる。
+            input.removeTap(onBus: 0)
+            engine.stop()
+            self.converter = nil
+            throw error
+        }
         isRecording = true
     }
 
     func stop() -> [Float] {
         guard isRecording else { return [] }
+        isRecording = false
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
-        isRecording = false
-        lock.lock(); defer { lock.unlock() }
-        return samples
+        converter = nil
+        lock.lock()
+        generation += 1  // 実行中コールバックの追記を無効化
+        let result = samples
+        samples.removeAll()
+        lock.unlock()
+        return result
     }
 }
 
@@ -90,12 +136,17 @@ final class AudioPlayer {
             try? AVAudioSession.sharedInstance().setActive(true)
             try? engine.start()
         }
+        // 割り込み・経路変更でエンジンが止まったまま scheduleBuffer / play
+        // すると例外になりうる。起動できなければこの文は捨てる。
+        guard engine.isRunning else { return }
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format,
                                             frameCapacity: AVAudioFrameCount(samples.count)),
               let channel = buffer.floatChannelData?[0] else { return }
         buffer.frameLength = AVAudioFrameCount(samples.count)
-        samples.withUnsafeBufferPointer { src in
-            channel.update(from: src.baseAddress!, count: samples.count)
+        // NaN / Inf / 過大振幅が混ざっても再生系を壊さないよう整える。
+        for i in samples.indices {
+            let v = samples[i]
+            channel[i] = v.isFinite ? min(max(v, -1), 1) : 0
         }
         node.scheduleBuffer(buffer)
         if !node.isPlaying { node.play() }
@@ -106,6 +157,8 @@ final class AudioPlayer {
     }
 
     func stopAll() {
+        // 未接続・未再生のノードへの stop は避ける。
+        guard started, node.isPlaying else { return }
         node.stop()
     }
 }
