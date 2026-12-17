@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     # macOSランナーで実機向け(iphoneos)にビルドする。
@@ -27,7 +31,7 @@ jobs:
       # 生成物はそのまま実機へインストールできない。
       - name: Build (unsigned, iphoneos)
         run: |
-          set -o pipefail
+          set +e
           xcodebuild build \
             -project VAgentApp.xcodeproj \
             -scheme VAgentApp \
@@ -41,8 +45,9 @@ jobs:
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
             grep -E 'error:|BUILD FAILED' "$RUNNER_TEMP/build.log" | head -50 | while IFS= read -r line; do
-              echo "::error::${line//%/%25}"
+              echo "::error file=.github/workflows/ios.yml::${line//%/%25}"
             done
+            grep -E 'error:' "$RUNNER_TEMP/build.log" | head -50 >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$code"
 
