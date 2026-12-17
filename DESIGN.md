@@ -10,7 +10,7 @@ virtual-agent のiOS版として試作する。まず「指を離してから声
 ```
 押し喋り録音 (16kHz mono Float)
   → ASR: sherpa-onnx offline transducer (ReazonSpeech-k2-v2 INT8)
-  → LLM: llama.cpp Metal, LFM3-1.7B QAD Q4_0, 思考オフ, ストリーミング
+  → LLM: Muse API (Worker NDJSON: status/chunk/done), activity/state表示
   → 文分割 (。！？改行、長すぎる文は読点でも切る)
   → TTS: IrodoriTTSV5 Core ML INT8 (文ごとに合成)
   → 再生: AVAudioEngine + AVAudioPlayerNode キュー (48kHz)

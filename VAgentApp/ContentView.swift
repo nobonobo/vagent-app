@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var vm = ConversationViewModel()
     @State private var inputText = ""
+    @State private var tokenText = ""
 
     var body: some View {
         VStack(spacing: 12) {
@@ -19,10 +20,20 @@ struct ContentView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("LOCAL AI").font(.headline)
-            Text("ASR: ReazonSpeech / LLM: LFM3 1.7B QAD Q4_0 思考OFF / TTS: Irodori v5 INT8")
+            Text("VAgent").font(.headline)
+            Text("ASR: ReazonSpeech / LLM: Muse API / TTS: Irodori v5 INT8（はう声）")
                 .font(.caption).foregroundStyle(.secondary)
             Text(vm.status).font(.subheadline)
+            if !vm.activityText.isEmpty {
+                Text(vm.activityText).font(.caption2.monospaced()).foregroundStyle(.secondary)
+            }
+            if !vm.hasToken {
+                HStack {
+                    SecureField("Muse APIトークン", text: $tokenText)
+                        .textFieldStyle(.roundedBorder)
+                    Button("保存") { vm.saveToken(tokenText); tokenText = "" }
+                }
+            }
             HStack {
                 Button("モデル取得") { vm.downloadModels() }
                     .disabled(vm.isBusy || vm.modelsReady)

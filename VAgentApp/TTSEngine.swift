@@ -7,6 +7,8 @@ final class TTSEngine {
     /// 話し方の指定。雨晴の標準に寄せる。
     var style = "感情豊かに、元気よく明るく、少し早口で。"
     var seed: UInt32 = 11
+    /// バンドルした雨晴はうのリファレンス音声で声質を固定する。
+    let referenceURL = Bundle.main.url(forResource: "hau-ref", withExtension: "wav")
 
     init(modelDir: URL) {
         let store = IrodoriV5ModelStore(directory: modelDir)
@@ -19,7 +21,7 @@ final class TTSEngine {
     /// 初回のモデルロードを済ませておく。
     func preload() async throws {
         _ = try await engine.preloadFirstSegment(
-            IrodoriV5Request(text: "はい。", style: style, seed: seed)) { _ in }
+            IrodoriV5Request(text: "はい。", style: style, seed: seed, referenceURL: referenceURL)) { _ in }
     }
 
     /// 合成して 48kHz mono Float と RTF を返す。
@@ -33,7 +35,7 @@ final class TTSEngine {
             return ([], 0)
         }
         let result = try await engine.synthesize(
-            IrodoriV5Request(text: trimmed, style: style, seed: seed))
+            IrodoriV5Request(text: trimmed, style: style, seed: seed, referenceURL: referenceURL))
         return (result.samples, result.metrics.rtf)
     }
 }

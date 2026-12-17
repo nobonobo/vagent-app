@@ -28,26 +28,29 @@ final class ConversationViewModel: ObservableObject {
     @Published var isRecording = false
     @Published var modelsReady = false
     @Published var enginesReady = false
+    @Published var activityText = ""
+    @Published var hasToken = MuseClient.token != nil
 
     private let store = ModelStore()
     private let recorder = AudioRecorder()
     private let player = AudioPlayer()
     private var asr: ASREngine?
-    private let llm = LLMEngine()
+    private let muse = MuseClient()
     private var tts: TTSEngine?
     /// 指がボタンに触れている間 true。DragGesture の onChanged は連続で
     /// 呼ばれるため、録音開始（非同期の許可確認を挟む）前に同期的に
     /// 立てて二重開始を防ぐ。pressEnded で必ず下ろす。
     private var pressActive = false
 
-    private let systemPrompt = """
-    あなたは雨晴はう。入江田昇（ボス）の秘書です。日本語で、短く自然に返事をしてください。\
-    音声で読み上げられるので、記号や箇条書きは使わず、1〜3文で答えてください。
-    """
-
     init() {
         modelsReady = store.allReady
         status = modelsReady ? "モデル取得済み。「準備」を押してください" : "モデル未取得"
+    }
+
+    func saveToken(_ token: String) {
+        MuseClient.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        hasToken = MuseClient.token != nil
+        if hasToken { status = "トークンを保存しました" }
     }
 
     func downloadModels() {
@@ -55,7 +58,7 @@ final class ConversationViewModel: ObservableObject {
         isBusy = true
         Task {
             do {
-                try await store.downloadASRAndLLM { [weak self] s in
+                try await store.downloadASR { [weak self] s in
                     Task { @MainActor in self?.status = s }
                 }
                 try await store.downloadTTS { [weak self] s in
@@ -81,7 +84,6 @@ final class ConversationViewModel: ObservableObject {
                 if asr == nil {
                     asr = await Task.detached { ASREngine(modelDir: self.store.asrDir) }.value
                 }
-                try await llm.load(path: store.llmURL.path)
                 if tts == nil {
                     tts = TTSEngine(modelDir: store.ttsDir)
                 }
@@ -171,6 +173,7 @@ final class ConversationViewModel: ObservableObject {
         messages.append(ChatMessage(role: "assistant", text: ""))
         let assistantIndex = messages.count - 1
         status = "考え中…"
+        activityText = ""
         player.reset()
         player.onFirstPlayback = { [weak self] in
             Task { @MainActor in
@@ -178,13 +181,9 @@ final class ConversationViewModel: ObservableObject {
             }
         }
 
-        // 長い発話が履歴に残るとプロンプトが膨らみ、コンテキスト超過や
-        // 初回トークン遅延の原因になるため1件あたりの長さを制限する。
-        let history: [(role: String, text: String)] = messages.dropLast(2).suffix(8)
-            .map { ($0.role, String($0.text.prefix(500))) }
-        let prompt = LLMEngine.buildPrompt(system: systemPrompt, history: history, user: userText)
+        // 応答はMuse API（Worker NDJSON）から受ける。履歴はサーバー側が保持。
 
-        // 文キュー: LLM生成と並行してTTS合成・再生する
+        // 文キュー: 受信と並行してTTS合成・再生する
         let (stream, continuation) = AsyncStream<String>.makeStream()
         let ttsTask = Task { [weak self] in
             guard let self, let tts = self.tts else { return }
@@ -203,38 +202,32 @@ final class ConversationViewModel: ObservableObject {
             }
         }
 
-        // 生成片はストリームで受け、表示更新と文分割を MainActor 上で
-        // 順序通りに処理する。以前は生成スレッドから var（splitter 等）を
-        // 直接触り、表示更新も片ごとに Task を投げていたため、競合と
-        // 順序の入れ替わりが起きうる形だった。
-        let (pieceStream, pieceContinuation) = AsyncStream<(Date, String)>.makeStream()
-        let pieceTask = Task { @MainActor [weak self] in
-            var splitter = SentenceSplitter()
-            var isFirstPiece = true
-            for await (at, piece) in pieceStream {
-                guard let self else { break }
+        var splitter = SentenceSplitter()
+        var isFirstPiece = true
+        for await event in muse.stream(text: userText) {
+            switch event {
+            case .status(let activity, let state):
+                activityText = [activity, state].compactMap { $0 }.joined(separator: " / ")
+            case .chunk(let piece):
                 if isFirstPiece {
                     isFirstPiece = false
-                    self.metrics.firstTokenSeconds = at.timeIntervalSince(t0)
+                    metrics.firstTokenSeconds = Date().timeIntervalSince(t0)
                 }
-                if self.messages.indices.contains(assistantIndex) {
-                    self.messages[assistantIndex].text += piece
+                if messages.indices.contains(assistantIndex) {
+                    messages[assistantIndex].text += piece
                 }
-                for sentence in splitter.push(piece) {
-                    continuation.yield(sentence)
+                for sentence in splitter.push(piece) { continuation.yield(sentence) }
+            case .done(let reply):
+                if messages.indices.contains(assistantIndex),
+                   messages[assistantIndex].text.isEmpty, !reply.isEmpty {
+                    messages[assistantIndex].text = reply
+                    for sentence in splitter.push(reply) { continuation.yield(sentence) }
                 }
+            case .failure(let message):
+                status = "Muse API失敗: \(message)"
             }
-            if let rest = splitter.flush() { continuation.yield(rest) }
         }
-        do {
-            try await llm.generate(prompt: prompt) { piece in
-                pieceContinuation.yield((Date(), piece))
-            }
-        } catch {
-            status = "LLM失敗: \(error.localizedDescription)"
-        }
-        pieceContinuation.finish()
-        await pieceTask.value
+        if let rest = splitter.flush() { continuation.yield(rest) }
         continuation.finish()
         await ttsTask.value
         status = "準備完了。押し喋りで話してください"

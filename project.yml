@@ -9,9 +9,6 @@ packages:
   SherpaOnnx:
     url: https://github.com/k2-fsa/sherpa-onnx
     exactVersion: 2.0.4
-  LlamaSwift:
-    url: https://github.com/mattt/llama.swift
-    exactVersion: 3.0.0
 targets:
   VAgentApp:
     type: application
@@ -23,8 +20,6 @@ targets:
         product: IrodoriTTSV5
       - package: SherpaOnnx
         product: sherpa-onnx
-      - package: LlamaSwift
-        product: LlamaSwift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nobonobo.vagent-app
