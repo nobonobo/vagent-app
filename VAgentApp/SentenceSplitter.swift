@@ -12,10 +12,14 @@ struct SentenceSplitter {
         buffer += piece
         var out: [String] = []
         while let cut = nextCut() {
-            let sentence = String(buffer.prefix(cut))
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let raw = String(buffer.prefix(cut))
             buffer.removeFirst(cut)
-            if !sentence.isEmpty { out.append(sentence) }
+            var sentence = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            // 改行で切れた文は末尾に改行を残し、連結側で区切りとして使う。
+            if raw.contains("\n") { sentence += "\n" }
+            if !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                out.append(sentence)
+            }
         }
         return out
     }

@@ -225,16 +225,28 @@ final class ConversationViewModel: ObservableObject {
         var isFirstPiece = true
         var sentFirstChunk = false
         var pendingChunk = ""
+        func clean(_ text: String) -> String {
+            var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            while let first = t.first, !(first.isLetter || first.isNumber) {
+                t.removeFirst()
+                t = t.trimmingCharacters(in: .whitespaces)
+            }
+            return t
+        }
         func offer(_ sentence: String) {
-            // 最初のチャンクは即合成へ。以降は読点まで、または連結長15字超で投げる。
+            // 最初のチャンクは即合成へ。以降は読点・改行まで、または連結長15字超で投げる。
+            // 行頭の記号は読みをスキップする。
             if !sentFirstChunk {
                 sentFirstChunk = true
-                continuation.yield(sentence)
+                let c = clean(sentence)
+                if !c.isEmpty { continuation.yield(c) }
                 return
             }
             pendingChunk += sentence
-            if pendingChunk.contains("、") || pendingChunk.count > 15 {
-                continuation.yield(pendingChunk)
+            if pendingChunk.contains("、") || pendingChunk.contains("\n")
+                || pendingChunk.count > 15 {
+                let c = clean(pendingChunk)
+                if !c.isEmpty { continuation.yield(c) }
                 pendingChunk = ""
             }
         }
@@ -264,7 +276,11 @@ final class ConversationViewModel: ObservableObject {
             }
         }
         if let rest = splitter.flush() { offer(rest) }
-        if !pendingChunk.isEmpty { continuation.yield(pendingChunk); pendingChunk = "" }
+        if !pendingChunk.isEmpty {
+            let c = clean(pendingChunk)
+            if !c.isEmpty { continuation.yield(c) }
+            pendingChunk = ""
+        }
         continuation.finish()
         await ttsTask.value
         avatarState = "idle"
