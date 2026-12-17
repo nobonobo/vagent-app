@@ -59,6 +59,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 0.1.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
 				PRODUCT_BUNDLE_IDENTIFIER = com.nobonobo.vagent-app;
 				PRODUCT_NAME = VAgentApp;
 				SDKROOT = iphoneos;
@@ -82,6 +83,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 0.1.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks",);
 				PRODUCT_BUNDLE_IDENTIFIER = com.nobonobo.vagent-app;
 				PRODUCT_NAME = VAgentApp;
 				SDKROOT = iphoneos;

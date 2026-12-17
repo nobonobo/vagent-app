@@ -60,6 +60,24 @@ jobs:
           name: build-log
           path: ${{ runner.temp }}/build.log
 
+      # 起動即クラッシュ防止: @rpath 依存（llama.framework等）を
+      # dyld が解決できるよう @executable_path/Frameworks が
+      # LC_RPATH に入っているか、実体が同梱されているかを確認する。
+      - name: Verify rpath and embedded frameworks
+        run: |
+          APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name 'VAgentApp.app' -maxdepth 2 | head -1)
+          echo "app: $APP"
+          otool -l "$APP/VAgentApp" | grep -A2 LC_RPATH
+          otool -L "$APP/VAgentApp"
+          otool -l "$APP/VAgentApp" | grep -q '@executable_path/Frameworks' \
+            || { echo '::error::LC_RPATH に @executable_path/Frameworks が無い（起動即クラッシュ）'; exit 1; }
+          for dep in $(otool -L "$APP/VAgentApp" | awk 'NR>1 {print $1}' | grep '^@rpath/' || true); do
+            rel=${dep#@rpath/}
+            test -e "$APP/Frameworks/$rel" \
+              || { echo "::error::同梱されていない依存: $dep"; exit 1; }
+            echo "ok: $dep"
+          done
+
       - name: Package unsigned .app
         run: |
           APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name 'VAgentApp.app' -maxdepth 2 | head -1)
