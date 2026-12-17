@@ -1,0 +1,49 @@
+name: iOS build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # macOSランナーで実機向け(iphoneos)にビルドする。
+    # llama.cpp公式XCFrameworkにシミュレータ用スライスが無いため、
+    # シミュレータ向けビルドはできない。
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Resolve Swift Packages
+        run: >
+          xcodebuild -resolvePackageDependencies
+          -project VAgentApp.xcodeproj
+          -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm"
+
+      # 署名なしビルド。コンパイルとリンクの確認が目的で、
+      # 生成物はそのまま実機へインストールできない。
+      - name: Build (unsigned, iphoneos)
+        run: >
+          xcodebuild build
+          -project VAgentApp.xcodeproj
+          -target VAgentApp
+          -sdk iphoneos
+          -configuration Release
+          -derivedDataPath "$RUNNER_TEMP/DerivedData"
+          -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm"
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+
+      - name: Package unsigned .app
+        run: |
+          APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name 'VAgentApp.app' -maxdepth 2 | head -1)
+          echo "app: $APP"
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/VAgentApp-unsigned.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VAgentApp-unsigned
+          path: ${{ runner.temp }}/VAgentApp-unsigned.zip
