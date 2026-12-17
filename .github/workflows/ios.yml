@@ -26,16 +26,25 @@ jobs:
       # 署名なしビルド。コンパイルとリンクの確認が目的で、
       # 生成物はそのまま実機へインストールできない。
       - name: Build (unsigned, iphoneos)
-        run: >
-          xcodebuild build
-          -project VAgentApp.xcodeproj
-          -target VAgentApp
-          -sdk iphoneos
-          -configuration Release
-          -derivedDataPath "$RUNNER_TEMP/DerivedData"
-          -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm"
-          CODE_SIGNING_ALLOWED=NO
-          CODE_SIGNING_REQUIRED=NO
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project VAgentApp.xcodeproj \
+            -scheme VAgentApp \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ${{ runner.temp }}/build.log
 
       - name: Package unsigned .app
         run: |
