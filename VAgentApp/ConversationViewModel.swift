@@ -226,14 +226,14 @@ final class ConversationViewModel: ObservableObject {
         var sentFirstChunk = false
         var pendingChunk = ""
         func offer(_ sentence: String) {
-            // 最初のチャンクは即合成へ。以降は約50字の塊にまとめる。
+            // 最初のチャンクは即合成へ。以降は読点まで、または連結長15字超で投げる。
             if !sentFirstChunk {
                 sentFirstChunk = true
                 continuation.yield(sentence)
                 return
             }
             pendingChunk += sentence
-            if pendingChunk.count >= 50 {
+            if pendingChunk.contains("、") || pendingChunk.count > 15 {
                 continuation.yield(pendingChunk)
                 pendingChunk = ""
             }

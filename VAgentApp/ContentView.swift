@@ -4,6 +4,7 @@ struct ContentView: View {
     @StateObject private var vm = ConversationViewModel()
     @State private var inputText = ""
     @State private var showSettings = false
+    @FocusState private var inputFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -17,6 +18,8 @@ struct ContentView: View {
                 textInput
             }
             .padding()
+            .contentShape(Rectangle())
+            .onTapGesture { inputFocused = false }
             .navigationTitle("VAgent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -106,6 +109,7 @@ struct ContentView: View {
         HStack {
             TextField("テキストでも試せます", text: $inputText)
                 .textFieldStyle(.roundedBorder)
+                .focused($inputFocused)
                 .onSubmit(send)
             Button("送信", action: send)
                 .disabled(!vm.enginesReady || vm.isBusy)
