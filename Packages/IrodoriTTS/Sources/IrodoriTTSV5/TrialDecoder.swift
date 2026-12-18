@@ -85,7 +85,7 @@ struct TrialDecoder {
         guard let width = widths.last(where: { $0 <= limit }) ?? widths.first(where: { $0 <= frames }) else {
             throw IrodoriV5Error.model("音声デコーダーの幅が見つかりません。")
         }
-        let model = try models.model("decoder-stage1", units: .all, function: "f\(width)", slot: "decoder1")
+        let model = try models.model("decoder-stage1", units: .cpuAndGPU, function: "f\(width)", slot: "decoder1")
         return (model, width)
     }
 
@@ -96,7 +96,7 @@ struct TrialDecoder {
         else if frames * 12 >= 768 { width = 768 }
         else if frames * 12 >= 256 { width = 256 }
         else { width = 128 }
-        let model = try models.model("decoder_stage_2_2d_fixed_w\(width)", units: .all, slot: "decoder2")
+        let model = try models.model("decoder_stage_2_2d_fixed_w\(width)", units: .cpuAndGPU, slot: "decoder2")
         return (model, width)
     }
 
@@ -249,7 +249,7 @@ struct TrialDecoder {
                 } else {
                     let model = try flexible
                         ? models.model("exact384", units: .cpuAndGPU, slot: "flexible")
-                        : models.model(name, units: .all, function: "f\(first.width)", slot: "wave")
+                        : models.model(name, units: .cpuAndGPU, function: "f\(first.width)", slot: "wave")
                     width = window.width
                     let input = try trialArray([1, 32, 1, width])
                     let ptr = input.dataPointer.assumingMemoryBound(to: Float16.self)
@@ -311,7 +311,7 @@ struct TrialDecoder {
         try Task.checkCancellation()
         progress?(.decoder(3))
         let width3 = !conversation && frames == 28 ? 3360 : 1536
-        let model3 = try models.model("decoder_stage_3_2d_fixed_w\(width3)", units: .all, slot: "decoder3")
+        let model3 = try models.model("decoder_stage_3_2d_fixed_w\(width3)", units: .cpuAndGPU, slot: "decoder3")
         return try decode(stage2, with: model3, width: width3, halo: 10, scale: 16, outputChannels: 1).data.map(Float.init)
     }
 

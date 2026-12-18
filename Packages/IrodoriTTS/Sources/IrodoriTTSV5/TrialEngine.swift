@@ -52,7 +52,7 @@ private final class TrialSession {
         for slots in (models.distillation?.compactMemory == true ? [64] : [32, 64]) {
             try Task.checkCancellation()
             try autoreleasepool {
-                let model = try models.model("text-speed", units: .all,
+                let model = try models.model("text-speed", units: .cpuAndGPU,
                                              function: slots == 64 ? "text64" : nil, slot: "text")
                 _ = try textEmbeddings.encode(ids, with: model, slots: slots)
             }
@@ -70,7 +70,7 @@ private final class TrialSession {
         let wide = models.manifest.textTokenCapacity == 64 &&
             ((fast && models.distillation?.compactMemory == true) || ids.count > TrialEmbeddings.slots)
         let model = try models.model(fast ? "text-speed" : "text-condition",
-                                     units: fast ? .all : .cpuOnly,
+                                     units: fast ? .cpuAndGPU : .cpuOnly,
                                      function: wide ? "text64" : nil, slot: "text")
         let encoded = try textEmbeddings.encode(ids, with: model, slots: wide ? 64 : TrialEmbeddings.slots)
         if !wide || models.distillation?.accelerated == true { lastText = (ids, encoded) }
@@ -180,7 +180,7 @@ private final class TrialSession {
         if !checkedDurationModel, models.distillation?.fastText == true {
             let url = models.ditDirectory.appendingPathComponent("duration-speed.mlmodelc/model.mil")
             if FileManager.default.fileExists(atPath: url.path),
-               let model = try? models.model("duration-speed", units: .all, slot: "duration") {
+               let model = try? models.model("duration-speed", units: .cpuAndGPU, slot: "duration") {
                 lengthPredictor.install(model)
             }
             try Task.checkCancellation()

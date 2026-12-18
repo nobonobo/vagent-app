@@ -299,7 +299,7 @@ final class TrialModels {
         let loaded: MLModel
         if function.context == 96 || manifest.isINT8 {
             do {
-                loaded = try model(name, units: .all, slot: "dit")
+                loaded = try model(name, units: .cpuAndGPU, slot: "dit")
             } catch {
                 try Task.checkCancellation()
                 #if TRIAL_SELF_TEST
@@ -310,7 +310,7 @@ final class TrialModels {
         } else {
             loaded = try model(name, units: .cpuAndGPU, slot: "dit")
         }
-        if loaded.configuration.computeUnits == .all { usedANE = true }
+        if loaded.configuration.computeUnits == .cpuAndGPU { usedANE = true }
         else { usedGPU = true }
         return loaded
     }
