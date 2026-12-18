@@ -3,16 +3,20 @@ import AVKit
 import SwiftUI
 
 /// アバターのモーションmp4をstatusに割り当ててループ表示する。
-/// speaking: しゃべりかけ2パターンをランダムに切り替え。
 /// idle: 基本idle、たまにwaking／片手振りを間に挟む。
+/// speakingはモーション変更せずスルー。
+/// 切り替え時の黒挟み回避のため2プレイヤーを重ね、新しい方が
+/// 再生可能になってから前面に出す。
 struct AvatarView: View {
     let state: String
     /// 準備中は動画を止めてメモリを空ける（SE3対策）。
     var paused = false
-    @State private var player = AVQueuePlayer()
-    @State private var looper: AVPlayerLooper?
+    @State private var players = [AVQueuePlayer(), AVQueuePlayer()]
+    @State private var loopers: [AVPlayerLooper?] = [nil, nil]
+    @State private var front = 0
     @State private var current = ""
     @State private var idleTimer: Task<Void, Never>?
+    @State private var swapTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -21,7 +25,10 @@ struct AvatarView: View {
                 Image(uiImage: UIImage(named: "hau-avatar") ?? UIImage())
                     .resizable().scaledToFill()
             } else {
-                VideoPlayer(player: player)
+                ForEach(0..<2, id: \.self) { i in
+                    VideoPlayer(player: players[i])
+                        .opacity(front == i ? 1 : 0)
+                }
             }
         }
         .frame(width: 96, height: 96)
@@ -32,29 +39,35 @@ struct AvatarView: View {
             .onChange(of: paused) { _, p in
                 if p {
                     idleTimer?.cancel()
-                    player.pause()
-                    player.removeAllItems()
-                    looper = nil
+                    swapTask?.cancel()
+                    for player in players {
+                        player.pause()
+                        player.removeAllItems()
+                    }
+                    loopers = [nil, nil]
                     current = ""
                 } else {
                     apply(state)
                 }
             }
-            .onDisappear { idleTimer?.cancel() }
+            .onDisappear { idleTimer?.cancel(); swapTask?.cancel() }
     }
 
     private func apply(_ state: String) {
-        idleTimer?.cancel()
         switch state {
-        case "thinking", "busy":
-            play("hau-working")
         case "speaking":
-            play(["hau-speaking", "hau-fists"].randomElement() ?? "hau-speaking")
+            return  // モーション変更せずスルー
+        case "thinking", "busy":
+            idleTimer?.cancel()
+            play("hau-working")
         case "waking":
+            idleTimer?.cancel()
             play("hau-waking")
         case "milestone":
+            idleTimer?.cancel()
             play("hau-milestone")
         default:
+            idleTimer?.cancel()
             play("hau-idle")
             scheduleIdleInsert()
         }
@@ -89,10 +102,27 @@ struct AvatarView: View {
               let url = Bundle.main.url(forResource: name, withExtension: "mp4")
         else { return }
         current = name
+        let back = 1 - front
+        let player = players[back]
         let item = AVPlayerItem(url: url)
         player.removeAllItems()
-        looper = AVPlayerLooper(player: player, templateItem: item)
+        loopers[back] = AVPlayerLooper(player: player, templateItem: item)
         player.isMuted = true
         player.play()
+        swapTask?.cancel()
+        swapTask = Task {
+            // 新しい方が再生可能になるまで前面を維持し、黒挟みを避ける。
+            for _ in 0..<100 {
+                if Task.isCancelled { return }
+                if item.status == .readyToPlay { break }
+                try? await Task.sleep(nanoseconds: 30_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            let old = front
+            front = back
+            players[old].pause()
+            players[old].removeAllItems()
+            loopers[old] = nil
+        }
     }
 }
