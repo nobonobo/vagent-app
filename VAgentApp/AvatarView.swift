@@ -101,13 +101,24 @@ struct AvatarView: View {
         scheduleSpeakingRechoose()
     }
 
-    /// 再生しておらず生成キューも空なら、モーション末尾で話しモーション終了。
+    /// 再生しておらず生成キューも空なら、即時に話しモーション終了。
     private func endSpeakingMotionIfDone() {
         guard !playing, queueEmpty,
               current == "hau-speaking" || current == "hau-fists"
         else { return }
         speakingTimer?.cancel()
-        apply(state == "speaking" ? "idle" : state)
+        swapTask?.cancel()
+        pendingName = nil
+        let target = state == "speaking" ? "idle" : state
+        switch target {
+        case "thinking", "busy": playNow("hau-working")
+        case "waking": playNow("hau-waking")
+        case "milestone": playNow("hau-milestone")
+        default:
+            playNow("hau-idle")
+            idleTimer?.cancel()
+            scheduleIdleInsert()
+        }
     }
 
     private func scheduleSpeakingRechoose() {
