@@ -299,18 +299,18 @@ final class TrialModels {
         let loaded: MLModel
         if function.context == 96 || manifest.isINT8 {
             do {
-                loaded = try model(name, units: .cpuAndGPU, slot: "dit")
+                loaded = try model(name, units: .cpuOnly, slot: "dit")
             } catch {
                 try Task.checkCancellation()
                 #if TRIAL_SELF_TEST
                 print("Irodori ANE load failed: \(error.localizedDescription)")
                 #endif
-                loaded = try model(name, units: .cpuAndGPU, slot: "dit")
+                loaded = try model(name, units: .cpuOnly, slot: "dit")
             }
         } else {
-            loaded = try model(name, units: .cpuAndGPU, slot: "dit")
+            loaded = try model(name, units: .cpuOnly, slot: "dit")
         }
-        if loaded.configuration.computeUnits == .cpuAndGPU { usedANE = true }
+        if loaded.configuration.computeUnits == .cpuOnly { usedANE = true }
         else { usedGPU = true }
         return loaded
     }
