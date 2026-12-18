@@ -8,9 +8,10 @@ import SwiftUI
 /// 切り替え時の黒挟み回避のため2プレイヤーを重ね、新しい方が
 /// 再生可能になってから前面に出す。
 struct AvatarView: View {
+    /// agent.status の state。モーションを変えるきっかけ。
     let state: String
-    /// 準備中は動画を止めてメモリを空ける（SE3対策）。
-    var paused = false
+    /// 音声再生中フラグ。再生中はしゃべりモーションを乱択再生。
+    var playing = false
     @State private var players = [AVQueuePlayer(), AVQueuePlayer()]
     @State private var loopers: [AVPlayerLooper?] = [nil, nil]
     @State private var front = 0
@@ -18,36 +19,27 @@ struct AvatarView: View {
     @State private var idleTimer: Task<Void, Never>?
     @State private var swapTask: Task<Void, Never>?
     @State private var pendingName: String?
+    @State private var speakingTimer: Task<Void, Never>?
 
     var body: some View {
         ZStack {
             Color.white
-            if paused {
-                Image(uiImage: UIImage(named: "hau-avatar") ?? UIImage())
-                    .resizable().scaledToFill()
-            } else {
-                ForEach(0..<2, id: \.self) { i in
-                    VideoPlayer(player: players[i])
-                        .opacity(front == i ? 1 : 0)
-                }
+            ForEach(0..<2, id: \.self) { i in
+                VideoPlayer(player: players[i])
+                    .opacity(front == i ? 1 : 0)
             }
         }
         .frame(width: 96, height: 96)
         .background(Color.white)
         .clipShape(RoundedRectangle(cornerRadius: 12))
-            .onAppear { if !paused { apply(state) } }
-            .onChange(of: state) { _, new in if !paused { apply(new) } }
-            .onChange(of: paused) { _, p in
+            .onAppear { apply(state) }
+            .onChange(of: state) { _, new in if !playing { apply(new) } }
+            .onChange(of: playing) { _, p in
                 if p {
                     idleTimer?.cancel()
-                    swapTask?.cancel()
-                    for player in players {
-                        player.pause()
-                        player.removeAllItems()
-                    }
-                    loopers = [nil, nil]
-                    current = ""
+                    playSpeakingMotion()
                 } else {
+                    speakingTimer?.cancel()
                     apply(state)
                 }
             }
@@ -57,8 +49,7 @@ struct AvatarView: View {
     private func apply(_ state: String) {
         switch state {
         case "speaking":
-            idleTimer?.cancel()
-            play(["hau-speaking", "hau-fists"].randomElement() ?? "hau-speaking")
+            return  // 「話し中」表示のみでモーションは維持
         case "thinking", "busy":
             idleTimer?.cancel()
             play("hau-working")
@@ -96,6 +87,34 @@ struct AvatarView: View {
                 guard !Task.isCancelled else { return }
                 play("hau-idle")
             }
+        }
+    }
+
+    /// 音声再生中: hau-speaking多め（7:3）で乱択、一巡したら再乱択。
+    private func playSpeakingMotion() {
+        let name = Int.random(in: 0..<10) < 7 ? "hau-speaking" : "hau-fists"
+        if name == current {
+            scheduleSpeakingRechoose()
+        } else {
+            play(name)
+            scheduleSpeakingRechoose()
+        }
+    }
+
+    private func scheduleSpeakingRechoose() {
+        speakingTimer?.cancel()
+        speakingTimer = Task {
+            // 現在モーションの末尾で再乱択する。
+            if let item = players[front].currentItem {
+                let duration = CMTimeGetSeconds(item.duration)
+                let elapsed = CMTimeGetSeconds(players[front].currentTime())
+                if duration.isFinite, elapsed.isFinite, duration > elapsed {
+                    try? await Task.sleep(
+                        nanoseconds: UInt64((duration - elapsed) * 1_000_000_000))
+                }
+            }
+            guard !Task.isCancelled, playing else { return }
+            playSpeakingMotion()
         }
     }
 

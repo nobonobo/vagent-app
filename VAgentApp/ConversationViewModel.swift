@@ -30,8 +30,8 @@ final class ConversationViewModel: ObservableObject {
     @Published var enginesReady = false
     @Published var activityText = ""
     @Published var avatarState = "idle"  // idle/thinking/speaking
-    private var eventState = "idle"
-    private var isPlayingAudio = false
+    @Published var eventState = "idle"
+    @Published var isPlayingAudio = false
     /// speakingはイベントでなく音声再生系の再生中フラグで判定する。
     private func updateAvatarState() {
         avatarState = isPlayingAudio ? "speaking" : eventState
