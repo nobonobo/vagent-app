@@ -360,12 +360,24 @@ final class TrialModels {
         #if TRIAL_SELF_TEST
         print("Irodori Core ML load \(name) \(function ?? "main") \(units.rawValue)")
         #endif
-        do {
-            model = try MLModel(contentsOf: url, configuration: config)
-        } catch {
-            let label = function.map { "\(name)/\($0)" } ?? name
-            throw IrodoriV5Error.model("\(label) のロードに失敗しました。\(error.localizedDescription)")
+        // iOS 27系ではmulti-functionモデルのロードが間欠的に失敗するため、
+        // computeUnitsを変えてリトライする。
+        var lastError: Error?
+        var loadedModel: MLModel?
+        for attemptUnits in [units, .cpuOnly, .all, .cpuAndGPU] {
+            config.computeUnits = attemptUnits
+            do {
+                loadedModel = try MLModel(contentsOf: url, configuration: config)
+                break
+            } catch {
+                lastError = error
+            }
         }
+        guard let loadedModel else {
+            let label = function.map { "\(name)/\($0)" } ?? name
+            throw IrodoriV5Error.model("\(label) のロードに失敗しました。\(lastError?.localizedDescription ?? "")")
+        }
+        model = loadedModel
         if let slot {
             entries.append(Entry(name: name, function: function, model: model))
             cached[slot] = entries
