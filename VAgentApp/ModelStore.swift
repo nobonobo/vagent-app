@@ -55,6 +55,11 @@ struct ModelStore {
         }
     }
 
+    /// TTSモデルを削除して再取得できるようにする（破損・不整合対策）。
+    func removeTTS() throws {
+        try IrodoriV5ModelStore(directory: ttsDir).remove(.int8)
+    }
+
     private func download(_ url: URL, to dst: URL) async throws {
         let (tmp, response) = try await URLSession.shared.download(from: url)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {

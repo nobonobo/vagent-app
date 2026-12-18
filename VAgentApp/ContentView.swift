@@ -160,6 +160,11 @@ struct SettingsView: View {
                         Text(testResult).font(.caption)
                     }
                 }
+                Section("モデル") {
+                    Button("TTSモデル再取得", role: .destructive) { vm.redownloadTTS() }
+                    Text("準備失敗が続くとき、TTSモデルを削除して取り直します。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("TTS") {
                     Toggle("省メモリ（ターン後にモデル解放）", isOn: Binding(
                         get: { vm.lowMemory },
