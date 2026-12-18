@@ -17,7 +17,7 @@ struct ModelStore {
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        root = docs.appendingPathComponent("Models", isDirectory: true)
+        root = docs.appendingPathComponent("Models-v2", isDirectory: true)
         for dir in [asrDir, ttsDir] {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
