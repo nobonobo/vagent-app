@@ -131,7 +131,7 @@ final class ConversationViewModel: ObservableObject {
                     tts = TTSEngine(modelDir: store.ttsDir)
                 }
                 status = "TTS事前ロード中…（初回は時間がかかります）"
-                if let tts { try await tts.preload() }
+                if let tts { try? await tts.preload() }  // 事前ロード失敗は致命的にしない
                 enginesReady = true
                 status = "準備完了。押し喋りで話してください"
             } catch {
