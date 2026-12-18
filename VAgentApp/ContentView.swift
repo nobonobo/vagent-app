@@ -161,7 +161,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("モデル") {
-                    Button("TTSモデル再取得", role: .destructive) { vm.redownloadTTS() }
+                    Button("モデル一式削除", role: .destructive) { vm.removeAllModels() }
                     Text("準備失敗が続くとき、TTSモデルを削除して取り直します。")
                         .font(.caption).foregroundStyle(.secondary)
                 }

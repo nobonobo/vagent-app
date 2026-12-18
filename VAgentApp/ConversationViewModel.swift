@@ -24,6 +24,13 @@ final class ConversationViewModel: ObservableObject {
     @Published var messages: [ChatMessage] = []
     @Published var status = "モデル未取得"
     private var lastTTSError: String?
+    /// 無音診断用カウンタ（1ターン分）。エラー表示なしで無音になる経路
+    /// （事前ロード失敗の握りつぶし・空/無音サンプル・再生投入失敗）を切り分ける。
+    private var diagOffered = 0
+    private var diagSynthesized = 0
+    private var diagSamples = 0
+    private var diagMaxAmplitude: Float = 0
+    private var diagEnqueued = 0
     @Published var metrics = TurnMetrics()
     @Published var isBusy = false
     @Published var isRecording = false
@@ -83,18 +90,17 @@ final class ConversationViewModel: ObservableObject {
         return "接続失敗: 応答なし"
     }
 
-    func redownloadTTS() {
+    func removeAllModels() {
         guard !isBusy else { return }
-        Task {
-            do { try await store.removeTTS() } catch {
-                status = "TTSモデル削除失敗: \(error.localizedDescription)"
-                return
-            }
-            enginesReady = false
-            tts = nil
-            modelsReady = store.allReady
-            downloadModels()
+        do { try store.removeAll() } catch {
+            status = "モデル削除失敗: \(error.localizedDescription)"
+            return
         }
+        enginesReady = false
+        tts = nil
+        asr = nil
+        modelsReady = store.allReady
+        status = "モデル一式を削除しました"
     }
 
     func downloadModels() {
@@ -132,9 +138,17 @@ final class ConversationViewModel: ObservableObject {
                     tts = TTSEngine(modelDir: store.ttsDir)
                 }
                 status = "TTS事前ロード中…（初回は時間がかかります）"
-                if let tts { try? await tts.preload() }  // 事前ロード失敗は致命的にしない
+                // 事前ロード失敗は致命的にしないが、無言で握りつぶすと
+                // 「準備完了なのに無音」の原因が見えなくなるので表示に残す。
+                var preloadError: String?
+                if let tts {
+                    do { try await tts.preload() }
+                    catch { preloadError = error.localizedDescription }
+                }
                 enginesReady = true
-                status = "準備完了。押し喋りで話してください"
+                status = preloadError.map {
+                    "準備完了（TTS事前ロード失敗: \($0)）"
+                } ?? "準備完了。押し喋りで話してください"
             } catch {
                 status = "準備失敗: \(error.localizedDescription)"
             }
@@ -218,6 +232,8 @@ final class ConversationViewModel: ObservableObject {
         let assistantIndex = messages.count - 1
         status = "考え中…"
         activityText = ""
+        diagOffered = 0; diagSynthesized = 0; diagSamples = 0
+        diagMaxAmplitude = 0; diagEnqueued = 0
         player.reset()
         player.onPlayingChanged = { [weak self] playing in
             Task { @MainActor in
@@ -236,14 +252,29 @@ final class ConversationViewModel: ObservableObject {
         // 文キュー: 受信と並行してTTS合成・再生する
         let (stream, continuation) = AsyncStream<String>.makeStream()
         let ttsTask = Task { [weak self] in
-            guard let self, let tts = self.tts else { return }
+            guard let self else { return }
+            guard let tts = self.tts else {
+                await MainActor.run {
+                    self.lastTTSError = "TTS失敗: エンジン未初期化"
+                    self.status = self.lastTTSError!
+                }
+                return
+            }
             for await sentence in stream {
                 defer { Task { @MainActor in self.ttsPending -= 1 } }
                 do {
                     let (samples, rtf) = try await tts.synthesize(sentence)
                     await MainActor.run {
                         self.metrics.ttsRTF = rtf
-                        self.player.enqueue(samples: samples)
+                        self.diagSynthesized += 1
+                        self.diagSamples += samples.count
+                        if let peak = samples.lazy.map({ abs($0) })
+                            .filter({ $0.isFinite }).max() {
+                            self.diagMaxAmplitude = max(self.diagMaxAmplitude, peak)
+                        }
+                        if self.player.enqueue(samples: samples) {
+                            self.diagEnqueued += 1
+                        }
                     }
                 } catch {
                     await MainActor.run {
@@ -272,14 +303,14 @@ final class ConversationViewModel: ObservableObject {
             if !sentFirstChunk {
                 sentFirstChunk = true
                 let c = clean(sentence)
-                if !c.isEmpty { ttsPending += 1; continuation.yield(c) }
+                if !c.isEmpty { ttsPending += 1; diagOffered += 1; continuation.yield(c) }
                 return
             }
             pendingChunk += sentence
             if pendingChunk.contains("、") || pendingChunk.contains("\n")
                 || pendingChunk.count > 15 {
                 let c = clean(pendingChunk)
-                if !c.isEmpty { ttsPending += 1; continuation.yield(c) }
+                if !c.isEmpty { ttsPending += 1; diagOffered += 1; continuation.yield(c) }
                 pendingChunk = ""
             }
         }
@@ -311,14 +342,25 @@ final class ConversationViewModel: ObservableObject {
         if let rest = splitter.flush() { offer(rest) }
         if !pendingChunk.isEmpty {
             let c = clean(pendingChunk)
-            if !c.isEmpty { ttsPending += 1; continuation.yield(c) }
+            if !c.isEmpty { ttsPending += 1; diagOffered += 1; continuation.yield(c) }
             pendingChunk = ""
         }
         continuation.finish()
         await ttsTask.value
         eventState = "idle"; updateAvatarState()
         if lowMemory { await tts?.unload() }
-        status = lastTTSError ?? "準備完了。押し喋りで話してください"
+        if let lastTTSError {
+            status = lastTTSError
+        } else if diagOffered > 0 && (diagEnqueued == 0 || diagMaxAmplitude < 0.001) {
+            // エラーなし無音の切り分け: 合成まで行ったか、サンプルはあるか、
+            // 振幅はあるか、再生へ投入できたかを表示に残す。
+            let amp = String(format: "%.4f", diagMaxAmplitude)
+            let reason = player.lastEnqueueFailure.map { "／\($0)" } ?? ""
+            status = "TTS無音: 投入\(diagOffered)件 合成\(diagSynthesized)件 "
+                + "サンプル\(diagSamples) 最大振幅\(amp) 再生投入\(diagEnqueued)件\(reason)"
+        } else {
+            status = "準備完了。押し喋りで話してください"
+        }
         lastTTSError = nil
     }
 }

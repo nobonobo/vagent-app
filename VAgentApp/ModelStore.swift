@@ -55,9 +55,13 @@ struct ModelStore {
         }
     }
 
-    /// TTSモデルを削除して再取得できるようにする（破損・不整合対策）。
-    func removeTTS() async throws {
-        try await IrodoriV5ModelStore(directory: ttsDir).remove(.fp16)
+    /// モデル一式を削除する（ASR/TTS全部）。
+    func removeAll() throws {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: root.path) { try fm.removeItem(at: root) }
+        for dir in [asrDir, ttsDir] {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
     }
 
     private func download(_ url: URL, to dst: URL) async throws {
