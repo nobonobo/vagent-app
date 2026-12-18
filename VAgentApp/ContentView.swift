@@ -133,8 +133,7 @@ struct SettingsView: View {
     @ObservedObject var vm: ConversationViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var tokenText = ""
-    @State private var ttsTokenText = ""
-    @State private var testResult = ""
+        @State private var testResult = ""
     @State private var testing = false
 
     var body: some View {
@@ -160,15 +159,6 @@ struct SettingsView: View {
                     if !testResult.isEmpty {
                         Text(testResult).font(.caption)
                     }
-                }
-                Section("サーバーTTSトークン") {
-                    SecureField("X-TTS-Token", text: $ttsTokenText)
-                    Button("保存") {
-                        Keychain.save(account: "tts-token",
-                                      value: ttsTokenText.trimmingCharacters(in: .whitespacesAndNewlines))
-                        ttsTokenText = ""
-                    }
-                    .disabled(ttsTokenText.isEmpty)
                 }
                 Section("モデル") {
                     Button("モデル一式削除", role: .destructive) { vm.removeAllModels() }

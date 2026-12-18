@@ -35,15 +35,15 @@ final class TTSEngine {
                           userInfo: [NSLocalizedDescriptionKey:
                                         "サーバーTTS失敗 (\(http.statusCode))"])
         }
-        let samples = try Self.decodeMP3(data)
+        let samples = try Self.decodeAudio(data)
         let seconds = Double(samples.count) / 48000.0
         let rtf = seconds > 0 ? Date().timeIntervalSince(start) / seconds : 0
         return (samples, rtf)
     }
 
-    private static func decodeMP3(_ data: Data) throws -> [Float] {
+    static func decodeAudio(_ data: Data) throws -> [Float] {
         let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString + ".mp3")
+            .appendingPathComponent(UUID().uuidString + ".opus")
         try data.write(to: tmp)
         defer { try? FileManager.default.removeItem(at: tmp) }
         let file = try AVAudioFile(forReading: tmp)

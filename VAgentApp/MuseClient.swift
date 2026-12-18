@@ -9,12 +9,13 @@ import Security
 enum MuseEvent {
     case status(activity: String?, state: String?)
     case chunk(String)
+    case audio(Data)
     case done(reply: String)
     case failure(String)
 }
 
 struct MuseClient {
-    static let endpoint = URL(string: "https://muse.irieda.com/ingest")!
+    static let endpoint = URL(string: "https://muse.irieda.com/chat")!
 
     static var token: String? {
         get {
@@ -78,6 +79,13 @@ struct MuseClient {
                                 state: obj["state"] as? String))
                         case "chunk":
                             if let t = obj["text"] as? String { continuation.yield(.chunk(t)) }
+                        case "presentation":
+                            for att in (obj["attachments"] as? [[String: Any]]) ?? [] {
+                                if let b64 = att["data_b64"] as? String,
+                                   let data = Data(base64Encoded: b64) {
+                                    continuation.yield(.audio(data))
+                                }
+                            }
                         case "done":
                             sawTerminal = true
                             continuation.yield(.done(reply: obj["reply"] as? String ?? ""))

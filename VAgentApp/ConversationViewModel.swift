@@ -298,6 +298,8 @@ final class ConversationViewModel: ObservableObject {
             return t
         }
         func offer(_ sentence: String) {
+            return // 音声は中継デーモンが合成しpresentationで届く
+            // swiftlint:disable:next unreachable_code
             // 最初のチャンクは即合成へ。以降は読点・改行まで、または連結長15字超で投げる。
             // 行頭の記号は読みをスキップする。
             if !sentFirstChunk {
@@ -319,6 +321,21 @@ final class ConversationViewModel: ObservableObject {
             case .status(let activity, let state):
                 activityText = [activity, state].compactMap { $0 }.joined(separator: " / ")
                 if let state { eventState = state; updateAvatarState() }
+            case .audio(let data):
+                diagOffered += 1
+                do {
+                    let samples = try TTSEngine.decodeAudio(data)
+                    diagSynthesized += 1
+                    diagSamples += samples.count
+                    if let peak = samples.lazy.map({ abs($0) })
+                        .filter({ $0.isFinite }).max() {
+                        diagMaxAmplitude = max(diagMaxAmplitude, peak)
+                    }
+                    if player.enqueue(samples: samples) { diagEnqueued += 1 }
+                } catch {
+                    lastTTSError = "TTS失敗: \(error.localizedDescription)"
+                    status = lastTTSError!
+                }
             case .chunk(let piece):
                 if isFirstPiece {
                     isFirstPiece = false
