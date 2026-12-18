@@ -17,6 +17,7 @@ struct AvatarView: View {
     @State private var current = ""
     @State private var idleTimer: Task<Void, Never>?
     @State private var swapTask: Task<Void, Never>?
+    @State private var pendingName: String?
 
     var body: some View {
         ZStack {
@@ -99,6 +100,30 @@ struct AvatarView: View {
     }
 
     private func play(_ name: String) {
+        guard name != current else { pendingName = nil; return }
+        // モーションの末尾で切り替える。再生中なら末尾まで待つ。
+        if !current.isEmpty, let item = players[front].currentItem {
+            let duration = CMTimeGetSeconds(item.duration)
+            let elapsed = CMTimeGetSeconds(players[front].currentTime())
+            if duration.isFinite, elapsed.isFinite {
+                let remain = duration - elapsed
+                if remain > 0.25 {
+                    pendingName = name
+                    swapTask?.cancel()
+                    swapTask = Task {
+                        try? await Task.sleep(nanoseconds: UInt64(remain * 1_000_000_000))
+                        guard !Task.isCancelled, pendingName == name else { return }
+                        pendingName = nil
+                        playNow(name)
+                    }
+                    return
+                }
+            }
+        }
+        playNow(name)
+    }
+
+    private func playNow(_ name: String) {
         guard name != current,
               let url = Bundle.main.url(forResource: name, withExtension: "mp4")
         else { return }
