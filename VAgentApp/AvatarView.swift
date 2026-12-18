@@ -7,6 +7,8 @@ import SwiftUI
 /// idle: 基本idle、たまにwaking／片手振りを間に挟む。
 struct AvatarView: View {
     let state: String
+    /// 準備中は動画を止めてメモリを空ける（SE3対策）。
+    var paused = false
     @State private var player = AVQueuePlayer()
     @State private var looper: AVPlayerLooper?
     @State private var current = ""
@@ -15,13 +17,29 @@ struct AvatarView: View {
     var body: some View {
         ZStack {
             Color.white
-            VideoPlayer(player: player)
+            if paused {
+                Image(uiImage: UIImage(named: "hau-avatar") ?? UIImage())
+                    .resizable().scaledToFill()
+            } else {
+                VideoPlayer(player: player)
+            }
         }
         .frame(width: 96, height: 96)
         .background(Color.white)
         .clipShape(RoundedRectangle(cornerRadius: 12))
-            .onAppear { apply(state) }
-            .onChange(of: state) { _, new in apply(new) }
+            .onAppear { if !paused { apply(state) } }
+            .onChange(of: state) { _, new in if !paused { apply(new) } }
+            .onChange(of: paused) { _, p in
+                if p {
+                    idleTimer?.cancel()
+                    player.pause()
+                    player.removeAllItems()
+                    looper = nil
+                    current = ""
+                } else {
+                    apply(state)
+                }
+            }
             .onDisappear { idleTimer?.cancel() }
     }
 

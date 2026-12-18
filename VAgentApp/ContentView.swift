@@ -65,7 +65,7 @@ struct ContentView: View {
     }
 
     private var avatar: some View {
-        AvatarView(state: vm.avatarState)
+        AvatarView(state: vm.avatarState, paused: vm.isBusy && !vm.enginesReady)
     }
 
     private var messageList: some View {
