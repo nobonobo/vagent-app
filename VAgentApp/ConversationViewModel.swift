@@ -297,25 +297,7 @@ final class ConversationViewModel: ObservableObject {
             }
             return t
         }
-        func offer(_ sentence: String) {
-            return // 音声は中継デーモンが合成しpresentationで届く
-            // swiftlint:disable:next unreachable_code
-            // 最初のチャンクは即合成へ。以降は読点・改行まで、または連結長15字超で投げる。
-            // 行頭の記号は読みをスキップする。
-            if !sentFirstChunk {
-                sentFirstChunk = true
-                let c = clean(sentence)
-                if !c.isEmpty { ttsPending += 1; diagOffered += 1; continuation.yield(c) }
-                return
-            }
-            pendingChunk += sentence
-            if pendingChunk.contains("、") || pendingChunk.contains("\n")
-                || pendingChunk.count > 15 {
-                let c = clean(pendingChunk)
-                if !c.isEmpty { ttsPending += 1; diagOffered += 1; continuation.yield(c) }
-                pendingChunk = ""
-            }
-        }
+        func offer(_ sentence: String) {}
         for await event in muse.stream(text: userText) {
             switch event {
             case .status(let activity, let state):
