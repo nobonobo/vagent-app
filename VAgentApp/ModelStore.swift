@@ -29,7 +29,7 @@ struct ModelStore {
         }
     }
     var ttsReady: Bool {
-        IrodoriV5ModelStore(directory: ttsDir).installed(.pdd2) != nil
+        IrodoriV5ModelStore(directory: ttsDir).installed(.int8) != nil
     }
     var allReady: Bool { asrReady && ttsReady }
 
@@ -47,9 +47,9 @@ struct ModelStore {
 
     func downloadTTS(status: @escaping (String) -> Void) async throws {
         let store = IrodoriV5ModelStore(directory: ttsDir)
-        if store.installed(.pdd2) != nil { return }
-        status("TTS取得中: Irodori v5 PDD")
-        _ = try await store.install(.pdd2) { progress in
+        if store.installed(.int8) != nil { return }
+        status("TTS取得中: Irodori v5 INT8")
+        _ = try await store.install(.int8) { progress in
             let pct = Int(progress.fraction * 100)
             status("TTS取得中: \(pct)%")
         }
@@ -57,7 +57,7 @@ struct ModelStore {
 
     /// TTSモデルを削除して再取得できるようにする（破損・不整合対策）。
     func removeTTS() async throws {
-        try await IrodoriV5ModelStore(directory: ttsDir).remove(.pdd2)
+        try await IrodoriV5ModelStore(directory: ttsDir).remove(.int8)
     }
 
     private func download(_ url: URL, to dst: URL) async throws {
