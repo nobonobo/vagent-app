@@ -8,9 +8,9 @@ struct ModelStore {
     var ttsDir: URL { root.appendingPathComponent("tts", isDirectory: true) }
 
     static let asrFiles = [
-        "encoder-epoch-99-avg-1.fp16.onnx",
-        "decoder-epoch-99-avg-1.fp16.onnx",
-        "joiner-epoch-99-avg-1.fp16.onnx",
+        "encoder-epoch-99-avg-1.int8.onnx",
+        "decoder-epoch-99-avg-1.int8.onnx",
+        "joiner-epoch-99-avg-1.int8.onnx",
         "tokens.txt",
     ]
 
