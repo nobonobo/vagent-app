@@ -118,7 +118,12 @@ final class AudioPlayer {
                                        sampleRate: 48_000, channels: 1, interleaved: false)!
     private var started = false
     var onFirstPlayback: (() -> Void)?
+    /// 再生中フラグの変化通知（speaking状態はこれで判定する）。
+    var onPlayingChanged: ((Bool) -> Void)?
     private var playedAny = false
+    private var pendingBuffers = 0
+    private let lock = NSLock()
+    var isPlaying: Bool { lock.lock(); defer { lock.unlock() }; return pendingBuffers > 0 }
 
     func reset() { playedAny = false }
 
@@ -148,7 +153,14 @@ final class AudioPlayer {
             let v = samples[i]
             channel[i] = v.isFinite ? min(max(v, -1), 1) : 0
         }
-        node.scheduleBuffer(buffer)
+        lock.lock(); pendingBuffers += 1; let first = pendingBuffers == 1; lock.unlock()
+        if first { onPlayingChanged?(true) }
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            guard let self else { return }
+            lock.lock(); pendingBuffers = max(0, pendingBuffers - 1)
+            let stopped = pendingBuffers == 0; lock.unlock()
+            if stopped { onPlayingChanged?(false) }
+        }
         if !node.isPlaying { node.play() }
         if !playedAny {
             playedAny = true
@@ -157,6 +169,8 @@ final class AudioPlayer {
     }
 
     func stopAll() {
+        lock.lock(); pendingBuffers = 0; lock.unlock()
+        onPlayingChanged?(false)
         // 未接続・未再生のノードへの stop は避ける。
         guard started, node.isPlaying else { return }
         node.stop()

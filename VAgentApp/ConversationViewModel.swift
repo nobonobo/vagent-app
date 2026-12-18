@@ -30,6 +30,12 @@ final class ConversationViewModel: ObservableObject {
     @Published var enginesReady = false
     @Published var activityText = ""
     @Published var avatarState = "idle"  // idle/thinking/speaking
+    private var eventState = "idle"
+    private var isPlayingAudio = false
+    /// speakingはイベントでなく音声再生系の再生中フラグで判定する。
+    private func updateAvatarState() {
+        avatarState = isPlayingAudio ? "speaking" : eventState
+    }
     @Published var lowMemory = UserDefaults.standard.bool(forKey: "lowMemory")
     @Published var hasToken = MuseClient.token != nil
 
@@ -194,6 +200,12 @@ final class ConversationViewModel: ObservableObject {
         status = "考え中…"
         activityText = ""
         player.reset()
+        player.onPlayingChanged = { [weak self] playing in
+            Task { @MainActor in
+                self?.isPlayingAudio = playing
+                self?.updateAvatarState()
+            }
+        }
         player.onFirstPlayback = { [weak self] in
             Task { @MainActor in
                 self?.metrics.firstPlaybackSeconds = Date().timeIntervalSince(t0)
@@ -254,7 +266,7 @@ final class ConversationViewModel: ObservableObject {
             switch event {
             case .status(let activity, let state):
                 activityText = [activity, state].compactMap { $0 }.joined(separator: " / ")
-                if let state { avatarState = state }
+                if let state { eventState = state; updateAvatarState() }
             case .chunk(let piece):
                 if isFirstPiece {
                     isFirstPiece = false
@@ -283,7 +295,7 @@ final class ConversationViewModel: ObservableObject {
         }
         continuation.finish()
         await ttsTask.value
-        avatarState = "idle"
+        eventState = "idle"; updateAvatarState()
         if lowMemory { await tts?.unload() }
         status = "準備完了。押し喋りで話してください"
     }
