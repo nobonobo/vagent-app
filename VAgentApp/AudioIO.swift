@@ -127,8 +127,15 @@ final class AudioPlayer {
 
     func reset() { playedAny = false }
 
-    func enqueue(samples: [Float]) {
-        guard !samples.isEmpty else { return }
+    /// 直近の投入失敗理由（無音診断用）。成功したら nil に戻す。
+    private(set) var lastEnqueueFailure: String?
+
+    @discardableResult
+    func enqueue(samples: [Float]) -> Bool {
+        guard !samples.isEmpty else {
+            lastEnqueueFailure = "合成サンプルが空"
+            return false
+        }
         if !started {
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: format)
@@ -143,10 +150,16 @@ final class AudioPlayer {
         }
         // 割り込み・経路変更でエンジンが止まったまま scheduleBuffer / play
         // すると例外になりうる。起動できなければこの文は捨てる。
-        guard engine.isRunning else { return }
+        guard engine.isRunning else {
+            lastEnqueueFailure = "再生エンジンが起動しない"
+            return false
+        }
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format,
                                             frameCapacity: AVAudioFrameCount(samples.count)),
-              let channel = buffer.floatChannelData?[0] else { return }
+              let channel = buffer.floatChannelData?[0] else {
+            lastEnqueueFailure = "再生バッファを作れない"
+            return false
+        }
         buffer.frameLength = AVAudioFrameCount(samples.count)
         // NaN / Inf / 過大振幅が混ざっても再生系を壊さないよう整える。
         for i in samples.indices {
@@ -166,6 +179,8 @@ final class AudioPlayer {
             playedAny = true
             onFirstPlayback?()
         }
+        lastEnqueueFailure = nil
+        return true
     }
 
     func stopAll() {
