@@ -23,6 +23,7 @@ struct TurnMetrics {
 final class ConversationViewModel: ObservableObject {
     @Published var messages: [ChatMessage] = []
     @Published var status = "モデル未取得"
+    private var lastTTSError: String?
     @Published var metrics = TurnMetrics()
     @Published var isBusy = false
     @Published var isRecording = false
@@ -246,7 +247,8 @@ final class ConversationViewModel: ObservableObject {
                     }
                 } catch {
                     await MainActor.run {
-                        self.status = "TTS失敗: \(error.localizedDescription)"
+                        self.lastTTSError = "TTS失敗: \(error.localizedDescription)"
+                        self.status = self.lastTTSError!
                     }
                 }
             }
@@ -316,6 +318,7 @@ final class ConversationViewModel: ObservableObject {
         await ttsTask.value
         eventState = "idle"; updateAvatarState()
         if lowMemory { await tts?.unload() }
-        status = "準備完了。押し喋りで話してください"
+        status = lastTTSError ?? "準備完了。押し喋りで話してください"
+        lastTTSError = nil
     }
 }
