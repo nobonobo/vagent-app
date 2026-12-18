@@ -13,9 +13,13 @@ struct AvatarView: View {
     @State private var idleTimer: Task<Void, Never>?
 
     var body: some View {
-        VideoPlayer(player: player)
-            .frame(width: 96, height: 96)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+        ZStack {
+            Color.white
+            VideoPlayer(player: player)
+        }
+        .frame(width: 96, height: 96)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
             .onAppear { apply(state) }
             .onChange(of: state) { _, new in apply(new) }
             .onDisappear { idleTimer?.cancel() }
@@ -45,8 +49,17 @@ struct AvatarView: View {
                 try? await Task.sleep(
                     nanoseconds: UInt64.random(in: 20_000_000_000...45_000_000_000))
                 guard !Task.isCancelled else { return }
-                play(["hau-waking", "hau-wave"].randomElement() ?? "hau-wave")
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if Bool.random() {
+                    // wakingは順再生→逆再生→idleに戻る。
+                    play("hau-waking")
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    play("hau-waking-rev")
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                } else {
+                    play("hau-wave")
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                }
                 guard !Task.isCancelled else { return }
                 play("hau-idle")
             }
