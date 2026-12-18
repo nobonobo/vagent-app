@@ -56,7 +56,8 @@ struct AvatarView: View {
     private func apply(_ state: String) {
         switch state {
         case "speaking":
-            return  // モーション変更せずスルー
+            idleTimer?.cancel()
+            play(["hau-speaking", "hau-fists"].randomElement() ?? "hau-speaking")
         case "thinking", "busy":
             idleTimer?.cancel()
             play("hau-working")
