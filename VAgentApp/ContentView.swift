@@ -65,7 +65,7 @@ struct ContentView: View {
     }
 
     private var avatar: some View {
-        AvatarView(state: vm.eventState, playing: vm.isPlayingAudio)
+        AvatarView(state: vm.eventState, playing: vm.isPlayingAudio, queueEmpty: vm.ttsQueueEmpty)
     }
 
     private var messageList: some View {

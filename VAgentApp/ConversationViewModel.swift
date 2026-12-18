@@ -32,6 +32,10 @@ final class ConversationViewModel: ObservableObject {
     @Published var avatarState = "idle"  // idle/thinking/speaking
     @Published var eventState = "idle"
     @Published var isPlayingAudio = false
+    @Published var ttsQueueEmpty = true
+    private var ttsPending = 0 {
+        didSet { ttsQueueEmpty = ttsPending == 0 }
+    }
     /// speakingはイベントでなく音声再生系の再生中フラグで判定する。
     private func updateAvatarState() {
         avatarState = isPlayingAudio ? "speaking" : eventState
@@ -233,6 +237,7 @@ final class ConversationViewModel: ObservableObject {
         let ttsTask = Task { [weak self] in
             guard let self, let tts = self.tts else { return }
             for await sentence in stream {
+                defer { Task { @MainActor in self.ttsPending -= 1 } }
                 do {
                     let (samples, rtf) = try await tts.synthesize(sentence)
                     await MainActor.run {
@@ -265,14 +270,14 @@ final class ConversationViewModel: ObservableObject {
             if !sentFirstChunk {
                 sentFirstChunk = true
                 let c = clean(sentence)
-                if !c.isEmpty { continuation.yield(c) }
+                if !c.isEmpty { ttsPending += 1; continuation.yield(c) }
                 return
             }
             pendingChunk += sentence
             if pendingChunk.contains("、") || pendingChunk.contains("\n")
                 || pendingChunk.count > 15 {
                 let c = clean(pendingChunk)
-                if !c.isEmpty { continuation.yield(c) }
+                if !c.isEmpty { ttsPending += 1; continuation.yield(c) }
                 pendingChunk = ""
             }
         }
@@ -304,7 +309,7 @@ final class ConversationViewModel: ObservableObject {
         if let rest = splitter.flush() { offer(rest) }
         if !pendingChunk.isEmpty {
             let c = clean(pendingChunk)
-            if !c.isEmpty { continuation.yield(c) }
+            if !c.isEmpty { ttsPending += 1; continuation.yield(c) }
             pendingChunk = ""
         }
         continuation.finish()

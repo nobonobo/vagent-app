@@ -12,6 +12,8 @@ struct AvatarView: View {
     let state: String
     /// 音声再生中フラグ。再生中はしゃべりモーションを乱択再生。
     var playing = false
+    /// 生成中キューが空か。再生終了＋キュー空で話しモーションを終える。
+    var queueEmpty = true
     @State private var players = [AVQueuePlayer(), AVQueuePlayer()]
     @State private var loopers: [AVPlayerLooper?] = [nil, nil]
     @State private var front = 0
@@ -37,12 +39,12 @@ struct AvatarView: View {
             .onChange(of: playing) { _, p in
                 if p {
                     idleTimer?.cancel()
-                    playSpeakingMotion()
+                    playSpeakingMotion(immediate: true)
                 } else {
-                    speakingTimer?.cancel()
-                    apply(state)
+                    endSpeakingMotionIfDone()
                 }
             }
+            .onChange(of: queueEmpty) { _, _ in endSpeakingMotionIfDone() }
             .onDisappear { idleTimer?.cancel(); swapTask?.cancel() }
     }
 
@@ -91,14 +93,21 @@ struct AvatarView: View {
     }
 
     /// 音声再生中: hau-speaking多め（7:3）で乱択、一巡したら再乱択。
-    private func playSpeakingMotion() {
+    private func playSpeakingMotion(immediate: Bool = false) {
         let name = Int.random(in: 0..<10) < 7 ? "hau-speaking" : "hau-fists"
-        if name == current {
-            scheduleSpeakingRechoose()
-        } else {
-            play(name)
-            scheduleSpeakingRechoose()
+        if name != current {
+            if immediate { playNow(name) } else { play(name) }
         }
+        scheduleSpeakingRechoose()
+    }
+
+    /// 再生しておらず生成キューも空なら、モーション末尾で話しモーション終了。
+    private func endSpeakingMotionIfDone() {
+        guard !playing, queueEmpty,
+              current == "hau-speaking" || current == "hau-fists"
+        else { return }
+        speakingTimer?.cancel()
+        apply(state == "speaking" ? "idle" : state)
     }
 
     private func scheduleSpeakingRechoose() {
