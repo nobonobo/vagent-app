@@ -80,14 +80,16 @@ final class ConversationViewModel: ObservableObject {
 
     func redownloadTTS() {
         guard !isBusy else { return }
-        do { try store.removeTTS() } catch {
-            status = "TTSモデル削除失敗: \(error.localizedDescription)"
-            return
+        Task {
+            do { try await store.removeTTS() } catch {
+                status = "TTSモデル削除失敗: \(error.localizedDescription)"
+                return
+            }
+            enginesReady = false
+            tts = nil
+            modelsReady = store.allReady
+            downloadModels()
         }
-        enginesReady = false
-        tts = nil
-        modelsReady = store.allReady
-        downloadModels()
     }
 
     func downloadModels() {
