@@ -364,9 +364,10 @@ final class TrialModels {
             model = try MLModel(contentsOf: url, configuration: config)
         } catch where function != nil {
             // PDD等の単一関数モデルではfunctionName指定が弾かれるため外して再試行。
-            config.functionName = nil
+            let plain = MLModelConfiguration()
+            plain.computeUnits = units
             do {
-                model = try MLModel(contentsOf: url, configuration: config)
+                model = try MLModel(contentsOf: url, configuration: plain)
             } catch {
                 let label = function.map { "\(name)/\($0)" } ?? name
                 throw IrodoriV5Error.model("\(label) のロードに失敗しました。\(error.localizedDescription)")
