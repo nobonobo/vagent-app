@@ -15,7 +15,7 @@
 		AA1000000000000000000009 = { isa = XCConfigurationList; buildConfigurations = (AA100000000000000000012E, AA100000000000000000012F,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		AA100000000000000000000A = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (AA100000000000000000001E, AA100000000000000000001F, AA1000000000000000000020,); runOnlyForDeploymentPostprocessing = 0; };
 		AA100000000000000000000B = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AA10000000000000000000FA, AA10000000000000000000FB, AA10000000000000000000FC, AA10000000000000000000FE, AA10000000000000000000FF, AA1000000000000000000100, AA1000000000000000000101, AA1000000000000000000102, AA1000000000000000000103, AA1000000000000000000104, AA1000000000000000000105, AA1000000000000000000106,); runOnlyForDeploymentPostprocessing = 0; };
-		AA1000000000000000000014 = { isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/Corvelis/irodori-tts-coreml"; requirement = { kind = exactVersion; version = 0.3.1; }; };
+		AA1000000000000000000014 = { isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/Corvelis/irodori-tts-coreml"; requirement = { kind = exactVersion; version = 0.4.1; }; };
 		AA1000000000000000000017 = { isa = XCSwiftPackageProductDependency; package = AA1000000000000000000014; productName = "IrodoriTTSV5"; };
 		AA100000000000000000001E = { isa = PBXBuildFile; productRef = AA1000000000000000000017; };
 		AA1000000000000000000015 = { isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/k2-fsa/sherpa-onnx"; requirement = { kind = exactVersion; version = 2.0.4; }; };
